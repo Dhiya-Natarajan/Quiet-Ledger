@@ -1,4 +1,4 @@
-﻿import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { sendMessage, fetchMessages } from '../api/reports';
 
@@ -7,35 +7,55 @@ export default function ChatThread({ reportId }) {
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
-  const bottomRef = useRef(null);
+  const [error, setError] = useState('');
+  const messagesRef = useRef(null);
+  const shouldStickToBottom = useRef(true);
 
-  async function load() {
+  const load = useCallback(async () => {
     try {
       const data = await fetchMessages(token, reportId);
-      setMessages(Array.isArray(data) ? data : []);
-    } catch (_) {}
-  }
+      const nextMessages = Array.isArray(data) ? data : [];
+      setMessages(current => {
+        const unchanged = current.length === nextMessages.length &&
+          current.every((message, index) =>
+            message.id === nextMessages[index].id && message.body === nextMessages[index].body
+          );
+        return unchanged ? current : nextMessages;
+      });
+      setError('');
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || 'Could not load case messages.');
+    }
+  }, [reportId, token]);
 
   useEffect(() => {
+    shouldStickToBottom.current = true;
     load();
     const interval = setInterval(load, 3000);
     return () => clearInterval(interval);
-  }, [reportId]);
+  }, [load]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (shouldStickToBottom.current) {
+      const element = messagesRef.current;
+      element?.scrollTo({ top: element.scrollHeight, behavior: 'smooth' });
+    }
   }, [messages]);
 
   async function handleSend(e) {
     e.preventDefault();
     if (!text.trim()) return;
     setSending(true);
+    setError('');
     try {
       await sendMessage(token, reportId, text.trim());
       setText('');
       await load();
-    } catch (_) {}
-    setSending(false);
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || 'Could not send case message.');
+    } finally {
+      setSending(false);
+    }
   }
 
   return (
@@ -46,7 +66,18 @@ export default function ChatThread({ reportId }) {
           Refresh
         </button>
       </div>
-      <div className="chat-messages">
+      {error && <div className="alert alert-error" role="alert">{error}</div>}
+      <div
+        className="chat-messages"
+        ref={messagesRef}
+        onScroll={() => {
+          const element = messagesRef.current;
+          if (element) {
+            shouldStickToBottom.current =
+              element.scrollHeight - element.scrollTop - element.clientHeight < 48;
+          }
+        }}
+      >
         {messages.length === 0 && (
           <p className="muted" style={{ textAlign: 'center', margin: 'auto', fontSize: '0.85rem' }}>
             No messages exchanged yet. Use the field below to send a confidential update.
@@ -82,7 +113,6 @@ export default function ChatThread({ reportId }) {
             </span>
           </div>
         ))}
-        <div ref={bottomRef} />
       </div>
       <form className="chat-input-row" onSubmit={handleSend}>
         <input

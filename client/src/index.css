@@ -39,6 +39,9 @@ body { background: var(--bg); color: var(--text); font-family: -apple-system, Bl
 .report-meta { color: var(--muted); font-size: 0.8rem; }
 .status-pill { border-radius: 20px; padding: 2px 10px; font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; background: var(--surface2); color: var(--muted); }
 .status-submitted { background: rgba(91,106,240,0.15); color: var(--accent); }
+.status-assigned { background: rgba(91,106,240,0.15); color: #a7b0ff; }
+.status-investigation { background: rgba(224,167,91,0.15); color: var(--warning); }
+.status-escalated { background: rgba(224,91,91,0.15); color: var(--danger); }
 .status-review { background: rgba(224,167,91,0.15); color: var(--warning); }
 .status-resolved { background: rgba(76,175,129,0.15); color: var(--success); }
 .status-closed { background: rgba(224,91,91,0.15); color: var(--danger); }

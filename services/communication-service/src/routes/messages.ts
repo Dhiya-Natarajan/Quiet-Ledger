@@ -9,6 +9,9 @@ const router = Router();
 // POST /messages/email - Send an email
 router.post('/email', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
+    if (req.user?.role !== 'INTERNAL_SERVICE') {
+      return res.status(403).json({ error: 'Only trusted services can dispatch email' });
+    }
     const { to, subject, body, html } = req.body;
 
     if (!to || !subject || !body) {
@@ -26,6 +29,9 @@ router.post('/email', authenticate, async (req: AuthenticatedRequest, res: Respo
 // POST /messages/sms - Send an SMS
 router.post('/sms', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
+    if (req.user?.role !== 'INTERNAL_SERVICE') {
+      return res.status(403).json({ error: 'Only trusted services can dispatch SMS' });
+    }
     const { to, message } = req.body;
 
     if (!to || !message) {
@@ -43,6 +49,9 @@ router.post('/sms', authenticate, async (req: AuthenticatedRequest, res: Respons
 // GET /delivery/:id - Check delivery status
 router.get('/delivery/:id', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
+    if (req.user?.role !== 'INTERNAL_SERVICE' && req.user?.role !== 'platform_admin') {
+      return res.status(403).json({ error: 'Only platform admins can view delivery logs' });
+    }
     const { id } = req.params;
 
     const log = await prisma.deliveryLog.findUnique({
@@ -63,6 +72,9 @@ router.get('/delivery/:id', authenticate, async (req: AuthenticatedRequest, res:
 // GET /delivery - List recent delivery logs
 router.get('/delivery', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
+    if (req.user?.role !== 'INTERNAL_SERVICE' && req.user?.role !== 'platform_admin') {
+      return res.status(403).json({ error: 'Only platform admins can view delivery logs' });
+    }
     const channel = req.query.channel as string;
     const status = req.query.status as string;
     const limit = parseInt(req.query.limit as string || '50', 10);
@@ -86,6 +98,9 @@ router.get('/delivery', authenticate, async (req: AuthenticatedRequest, res: Res
 // POST /delivery/:id/retry - Force immediate retry of a failed log
 router.post('/delivery/:id/retry', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
+    if (req.user?.role !== 'INTERNAL_SERVICE' && req.user?.role !== 'platform_admin') {
+      return res.status(403).json({ error: 'Only platform admins can retry delivery' });
+    }
     const { id } = req.params;
     const log = await prisma.deliveryLog.findUnique({ where: { id } });
 

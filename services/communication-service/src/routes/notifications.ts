@@ -5,9 +5,20 @@ import { emitNotificationToUser } from '../modules/socket/socketServer';
 
 const router = Router();
 
+function canAccessNotificationUser(req: AuthenticatedRequest, userId: string) {
+  if (req.user?.role === 'INTERNAL_SERVICE' || userId === req.user?.id) return true;
+  if (req.user?.role === 'platform_admin' && userId === 'platform-admins') return true;
+  if (req.user?.role === 'organisation' && userId === `org-${req.user.org_id}`) return true;
+  if (req.user?.role === 'police' && userId === `station-${req.user.station_id}`) return true;
+  return false;
+}
+
 // POST /notifications - Create a notification
 router.post('/', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
+    if (req.user?.role !== 'INTERNAL_SERVICE') {
+      return res.status(403).json({ error: 'Only trusted services can create notifications' });
+    }
     const { userId, type, title, message, link } = req.body;
 
     if (!userId || !title || !message) {
@@ -41,6 +52,9 @@ router.get('/', authenticate, async (req: AuthenticatedRequest, res: Response) =
     if (!userId) {
       return res.status(400).json({ error: 'User ID is required' });
     }
+    if (!canAccessNotificationUser(req, userId)) {
+      return res.status(403).json({ error: 'You can only view notifications for your account or assigned queue' });
+    }
 
     const unreadOnly = req.query.unreadOnly === 'true';
     const limit = parseInt(req.query.limit as string || '50', 10);
@@ -68,6 +82,9 @@ router.get('/unread-count', authenticate, async (req: AuthenticatedRequest, res:
     if (!userId) {
       return res.status(400).json({ error: 'User ID is required' });
     }
+    if (!canAccessNotificationUser(req, userId)) {
+      return res.status(403).json({ error: 'You can only view notifications for your account or assigned queue' });
+    }
 
     const count = await prisma.notification.count({
       where: {
@@ -88,6 +105,11 @@ router.patch('/:id/read', authenticate, async (req: AuthenticatedRequest, res: R
   try {
     const { id } = req.params;
 
+    const existing = await prisma.notification.findUnique({ where: { id } });
+    if (!existing) return res.status(404).json({ error: 'Notification not found' });
+    if (!canAccessNotificationUser(req, existing.userId)) {
+      return res.status(403).json({ error: 'You can only update notifications for your account or assigned queue' });
+    }
     const updated = await prisma.notification.update({
       where: { id },
       data: { read: true },
@@ -107,6 +129,9 @@ router.patch('/read-all', authenticate, async (req: AuthenticatedRequest, res: R
     if (!userId) {
       return res.status(400).json({ error: 'User ID is required' });
     }
+    if (!canAccessNotificationUser(req, userId)) {
+      return res.status(403).json({ error: 'You can only update notifications for your account or assigned queue' });
+    }
 
     const result = await prisma.notification.updateMany({
       where: { userId, read: false },
@@ -125,6 +150,11 @@ router.delete('/:id', authenticate, async (req: AuthenticatedRequest, res: Respo
   try {
     const { id } = req.params;
 
+    const existing = await prisma.notification.findUnique({ where: { id } });
+    if (!existing) return res.status(404).json({ error: 'Notification not found' });
+    if (!canAccessNotificationUser(req, existing.userId)) {
+      return res.status(403).json({ error: 'You can only delete notifications for your account or assigned queue' });
+    }
     await prisma.notification.delete({
       where: { id },
     });

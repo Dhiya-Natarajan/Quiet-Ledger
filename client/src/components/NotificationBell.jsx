@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
 import {
   fetchMyNotifications,
@@ -12,6 +12,7 @@ export default function NotificationBell() {
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [open, setOpen] = useState(false);
+  const [error, setError] = useState('');
   const dropdownRef = useRef(null);
 
   // Target User IDs for communication service:
@@ -34,7 +35,7 @@ export default function NotificationBell() {
     return ids;
   }, [user]);
 
-  async function refresh() {
+  const refresh = useCallback(async () => {
     if (!token || targetUserIds.length === 0) return;
     try {
       const results = await Promise.all(
@@ -62,14 +63,17 @@ export default function NotificationBell() {
       mergedFeed.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
       setNotifications(mergedFeed);
       setUnreadCount(totalUnread);
-    } catch (_) {}
-  }
+      setError('');
+    } catch (requestError) {
+      setError(requestError.response?.data?.error || 'Notifications are temporarily unavailable.');
+    }
+  }, [token, targetUserIds]);
 
   useEffect(() => {
     refresh();
     const interval = setInterval(refresh, 4000);
     return () => clearInterval(interval);
-  }, [token, targetUserIds]);
+  }, [refresh]);
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -84,17 +88,27 @@ export default function NotificationBell() {
 
   async function handleMarkRead(id, e) {
     e.stopPropagation();
-    await markNotificationRead(token, id);
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, read: true } : n))
-    );
-    setUnreadCount((prev) => Math.max(0, prev - 1));
+    try {
+      await markNotificationRead(token, id);
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === id ? { ...n, read: true } : n))
+      );
+      setUnreadCount((prev) => Math.max(0, prev - 1));
+      setError('');
+    } catch (requestError) {
+      setError(requestError.response?.data?.error || 'Could not mark notification as read.');
+    }
   }
 
   async function handleMarkAllRead() {
-    await Promise.all(targetUserIds.map((id) => markAllNotificationsRead(token, id)));
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-    setUnreadCount(0);
+    try {
+      await Promise.all(targetUserIds.map((id) => markAllNotificationsRead(token, id)));
+      setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+      setUnreadCount(0);
+      setError('');
+    } catch (requestError) {
+      setError(requestError.response?.data?.error || 'Could not mark notifications as read.');
+    }
   }
 
   if (!user) return null;
@@ -198,7 +212,12 @@ export default function NotificationBell() {
 
           {/* List */}
           <div style={{ overflowY: 'auto', flex: 1 }}>
-            {notifications.length === 0 ? (
+            {error && (
+              <div className="alert alert-error" role="alert" style={{ margin: '8px' }}>
+                {error}
+              </div>
+            )}
+            {notifications.length === 0 && !error ? (
               <div style={{ padding: '24px 16px', textAlign: 'center', color: 'var(--muted, #888)', fontSize: '0.8rem' }}>
                 No notifications yet.
               </div>

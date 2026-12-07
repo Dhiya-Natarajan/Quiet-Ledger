@@ -26,6 +26,7 @@ class MemoryIdentityDB {
     ];
 
     this.users = [];
+    this.governanceAudit = [];
   }
 
   query(text, params = []) {
@@ -86,6 +87,18 @@ class MemoryIdentityDB {
       const id = Number(params[0]);
       const match = this.users.find((u) => u.id === id);
       return { rows: match ? [match] : [] };
+    }
+
+    if (q.includes('FROM users WHERE role = $1 AND org_id = $2')) {
+      return { rows: this.users
+        .filter((user) => user.role === params[0] && String(user.org_id) === String(params[1]))
+        .map(({ id, name, role }) => ({ id, name, role })) };
+    }
+
+    if (q.includes('FROM users WHERE role = $1 AND station_id = $2')) {
+      return { rows: this.users
+        .filter((user) => user.role === params[0] && String(user.station_id) === String(params[1]))
+        .map(({ id, name, role }) => ({ id, name, role })) };
     }
 
     // 5. INSERT INTO users
@@ -168,14 +181,14 @@ class MemoryIdentityDB {
 
     // 13. Request Station: INSERT INTO police_stations
     if (q.startsWith('INSERT INTO police_stations')) {
-      const [name, contact_email, contact_phone] = params;
+      const [name, contact_email, contact_phone, lat, lng] = params;
       const newStation = {
         id: this.stationIdSeq++,
         name,
         contact_email: contact_email || null,
         contact_phone: contact_phone || null,
-        lat: 13.3467,
-        lng: 74.7869,
+        lat: lat ?? null,
+        lng: lng ?? null,
         status: 'pending',
         created_at: new Date(),
       };
@@ -186,7 +199,7 @@ class MemoryIdentityDB {
     // 14. Update Org Status
     if (q.startsWith('UPDATE organisations SET status')) {
       const id = Number(params[params.length - 1]);
-      const status = params[0];
+      const status = q.includes("SET status='approved'") ? 'approved' : params[0];
       const org = this.organisations.find((o) => o.id === id);
       if (org) org.status = status;
       return { rows: org ? [org] : [] };
@@ -195,10 +208,36 @@ class MemoryIdentityDB {
     // 15. Update Station Status
     if (q.startsWith('UPDATE police_stations SET status')) {
       const id = Number(params[params.length - 1]);
-      const status = params[0];
+      const status = q.includes("SET status='approved'") ? 'approved' : params[0];
       const stn = this.policeStations.find((s) => s.id === id);
       if (stn) stn.status = status;
       return { rows: stn ? [stn] : [] };
+    }
+
+    if (q.startsWith('INSERT INTO governance_audit')) {
+      const [actor_user_id, action, target_type, target_id, details] = params;
+      const previous_hash = this.governanceAudit[0]?.entry_hash || '';
+      const row = {
+        id: this.governanceAudit.length + 1,
+        actor_user_id: Number(actor_user_id),
+        action,
+        target_type,
+        target_id: Number(target_id),
+        details: typeof details === 'string' ? JSON.parse(details) : details,
+        previous_hash,
+        created_at: new Date(),
+      };
+      row.entry_hash = require('crypto')
+        .createHash('sha256')
+        .update([row.previous_hash, row.id, row.actor_user_id, row.action, row.target_type,
+          row.target_id, JSON.stringify(row.details), row.created_at.toISOString()].join('|'))
+        .digest('hex');
+      this.governanceAudit.unshift(row);
+      return { rows: [row] };
+    }
+
+    if (q.includes('FROM governance_audit')) {
+      return { rows: [...this.governanceAudit] };
     }
 
     console.warn(`[MemoryIdentityDB] Unhandled query: ${q}`);

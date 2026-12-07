@@ -1,10 +1,6 @@
-version: "3.9"
-
 services:
   db:
     image: postgres:15
-    container_name: quietledger-db
-    restart: unless-stopped
     environment:
       POSTGRES_USER: quietledger
       POSTGRES_PASSWORD: quietledger_dev
@@ -13,33 +9,180 @@ services:
       - "5432:5432"
     volumes:
       - quietledger_pgdata:/var/lib/postgresql/data
+      - ./services/db/init/00-create-databases.sql:/docker-entrypoint-initdb.d/00-create-databases.sql:ro
+      - ./services/identity-service/sql/init.sql:/schemas/identity/init.sql:ro
+      - ./services/intake-service/sql/init.sql:/schemas/intake/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U quietledger -d quietledger"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
   pgadmin:
     image: dpage/pgadmin4
-    container_name: quietledger-pgadmin
-    restart: unless-stopped
     environment:
       PGADMIN_DEFAULT_EMAIL: admin@quietledger.local
       PGADMIN_DEFAULT_PASSWORD: admin
     ports:
       - "5050:80"
     depends_on:
-      - db
+      db:
+        condition: service_healthy
+
+  identity-service:
+    build: ./services/identity-service
+    environment:
+      PORT: 4001
+      DATABASE_URL: postgres://quietledger:quietledger_dev@db:5432/identity_db
+      JWT_SECRET: local_only_change_me_before_deployment
+      SERVICE_TOKEN: local_only_service_token_change_me
+      COMMUNICATION_SERVICE_URL: http://communication-service:4003
+      SEED_ADMIN_EMAIL: admin@quietledger.local
+      SEED_ADMIN_PASSWORD: quietledgerAdmin_ChangeMe123
+      SEED_ADMIN_NAME: Local Platform Admin
+    ports:
+      - "4001:4001"
+    depends_on:
+      db:
+        condition: service_healthy
+      communication-service:
+        condition: service_healthy
+    command: ["sh", "-c", "npm run seed:admin && npm start"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  intake-service:
+    build: ./services/intake-service
+    environment:
+      PORT: 4002
+      DATABASE_URL: postgres://quietledger:quietledger_dev@db:5432/intake_db
+      JWT_SECRET: local_only_change_me_before_deployment
+      SERVICE_TOKEN: local_only_service_token_change_me
+      IDENTITY_SERVICE_URL: http://identity-service:4001
+      COMMUNICATION_SERVICE_URL: http://communication-service:4003
+      PRIVACY_SERVICE_URL: http://privacy-service:4004
+      ROUTING_SERVICE_URL: http://routing-service:4005
+      CASE_MANAGEMENT_SERVICE_URL: http://case-management-service:4006
+    ports:
+      - "4002:4002"
+    depends_on:
+      db:
+        condition: service_healthy
+      identity-service:
+        condition: service_healthy
+      privacy-service:
+        condition: service_healthy
+      routing-service:
+        condition: service_healthy
+      case-management-service:
+        condition: service_healthy
 
   communication-service:
     build:
       context: ./services/communication-service
       dockerfile: Dockerfile
-    container_name: quietledger-communication-service
-    ports:
-      - "4003:4003"
     environment:
       PORT: 4003
-      DATABASE_URL: "postgresql://quietledger:quietledger_dev@db:5432/communication_db?schema=public"
-      JWT_SECRET: "quietledger_shared_secret"
+      DATABASE_URL: postgresql://quietledger:quietledger_dev@db:5432/communication_db?schema=public
+      JWT_SECRET: local_only_change_me_before_deployment
+      SERVICE_TOKEN: local_only_service_token_change_me
       ENABLE_MOCK_SMS: "true"
+      ENABLE_KAFKA: "false"
+    ports:
+      - "4003:4003"
     depends_on:
-      - db
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4003/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  privacy-service:
+    build: ./services/privacy-service
+    environment:
+      PORT: 4004
+      DATABASE_URL: postgres://quietledger:quietledger_dev@db:5432/privacy_db
+      REDIS_URL: redis://redis:6379
+      SERVICE_TOKEN: local_only_service_token_change_me
+    ports:
+      - "4004:4004"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4004/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  routing-service:
+    build: ./services/routing-service
+    environment:
+      PORT: 4005
+      DATABASE_URL: postgres://quietledger:quietledger_dev@db:5432/routing_db
+      SERVICE_TOKEN: local_only_service_token_change_me
+      IDENTITY_SERVICE_URL: http://identity-service:4001
+    ports:
+      - "4005:4005"
+    depends_on:
+      db:
+        condition: service_healthy
+      identity-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4005/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  case-management-service:
+    build: ./services/case-management-service
+    environment:
+      PORT: 4006
+      POSTGRES_ADMIN_URL: postgresql://quietledger:quietledger_dev@db:5432/postgres
+      DATABASE_URL: "postgresql://quietledger:quietledger_dev@db:5432/case_db"
+      SERVICE_TOKEN: local_only_service_token_change_me
+    ports:
+      - "4006:4006"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4006/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  client:
+    build: ./client
+    environment:
+      VITE_IDENTITY_SERVICE_URL: http://localhost:4001
+      VITE_INTAKE_SERVICE_URL: http://localhost:4002
+      VITE_COMMUNICATION_SERVICE_URL: http://localhost:4003
+    ports:
+      - "5173:5173"
+    depends_on:
+      identity-service:
+        condition: service_started
+      intake-service:
+        condition: service_started
+      communication-service:
+        condition: service_healthy
 
 volumes:
   quietledger_pgdata:

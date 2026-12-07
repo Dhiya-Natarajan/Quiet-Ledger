@@ -84,12 +84,10 @@ class MemoryIntakeDB {
       return { rows: [...this.reports] };
     }
 
-    // 7. UPDATE reports SET status=$1 WHERE id=$2
-    if (q.startsWith('UPDATE reports SET status')) {
-      const status = params[0];
-      const id = Number(params[1]);
-      const report = this.reports.find((r) => r.id === id);
-      if (report) report.status = status;
+    if (q.startsWith('UPDATE reports SET tracking_token')) {
+      const [tracking_token, id] = params;
+      const report = this.reports.find((r) => r.id === Number(id));
+      if (report) report.tracking_token = tracking_token;
       return { rows: report ? [report] : [] };
     }
 
@@ -138,13 +136,31 @@ class MemoryIntakeDB {
         details: typeof details === 'string' ? JSON.parse(details) : details,
         created_at: new Date(),
       };
+      newAudit.previous_hash = this.auditLogs[0]?.entry_hash || '';
+      newAudit.entry_hash = require('crypto')
+        .createHash('sha256')
+        .update([newAudit.previous_hash, newAudit.id, newAudit.report_id ?? '',
+          newAudit.actor_user_id, newAudit.action, JSON.stringify(newAudit.details),
+          newAudit.created_at.toISOString()].join('|'))
+        .digest('hex');
       this.auditLogs.unshift(newAudit);
       return { rows: [newAudit] };
     }
 
     // 11. SELECT * FROM audit_log ORDER BY created_at DESC
+    if (q.includes('FROM audit_log WHERE report_id=$1')) {
+      return { rows: this.auditLogs
+        .filter((entry) => entry.report_id === Number(params[0]))
+        .sort((a, b) => new Date(a.created_at) - new Date(b.created_at) || a.id - b.id) };
+    }
+
     if (q.includes('FROM audit_log')) {
-      return { rows: [...this.auditLogs] };
+      const entries = q.includes('ORDER BY id ASC')
+        ? [...this.auditLogs].sort((a, b) => a.id - b.id)
+        : [...this.auditLogs];
+      return { rows: q.includes('expected_hash')
+        ? entries.map((entry) => ({ ...entry, expected_hash: entry.entry_hash }))
+        : entries };
     }
 
     console.warn(`[MemoryIntakeDB] Unhandled query: ${q}`);
@@ -180,5 +196,22 @@ module.exports = {
       }
     }
     return memoryDB.query(text, params);
+  },
+  transaction: async (callback) => {
+    if (isPostgresConnected && realPool) {
+      const client = await realPool.connect();
+      try {
+        await client.query('BEGIN');
+        const result = await callback({ query: (text, params) => client.query(text, params) });
+        await client.query('COMMIT');
+        return result;
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
+      }
+    }
+    return callback({ query: (text, params) => memoryDB.query(text, params) });
   },
 };

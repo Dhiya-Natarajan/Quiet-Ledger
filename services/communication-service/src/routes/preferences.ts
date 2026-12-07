@@ -8,6 +8,9 @@ const router = Router();
 router.get('/', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = (req.query.userId as string) || req.user?.id || 'demo-user-123';
+    if (req.user?.role !== 'INTERNAL_SERVICE' && userId !== req.user?.id) {
+      return res.status(403).json({ error: 'You can only view your own preferences' });
+    }
 
     let preferences = await prisma.notificationPreference.findUnique({
       where: { userId },
@@ -35,6 +38,9 @@ router.get('/', authenticate, async (req: AuthenticatedRequest, res: Response) =
 router.put('/', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.body.userId || req.user?.id || 'demo-user-123';
+    if (req.user?.role !== 'INTERNAL_SERVICE' && userId !== req.user?.id) {
+      return res.status(403).json({ error: 'You can only update your own preferences' });
+    }
     const { emailEnabled, smsEnabled, inAppEnabled } = req.body;
 
     const updated = await prisma.notificationPreference.upsert({

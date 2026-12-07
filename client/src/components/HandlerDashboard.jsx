@@ -1,14 +1,18 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { fetchAssignedReports, updateReportStatus } from '../api/reports';
+import { fetchAssignedReports, updateReportStatus, assignReport } from '../api/reports';
+import { fetchTenantHandlers } from '../api/auth';
 import ChatThread from './ChatThread';
+import EvidencePanel from './EvidencePanel';
+import CaseTimeline from './CaseTimeline';
 import Navbar from './Navbar';
 
 const VALID_NEXT = {
-  submitted: ['under_review'],
-  under_review: ['resolved', 'closed'],
-  resolved: ['closed'],
-  closed: [],
+  submitted: ['assigned'],
+  assigned: ['under_investigation', 'escalated'],
+  under_investigation: ['resolved', 'escalated'],
+  escalated: ['under_investigation', 'resolved'],
+  resolved: [],
 };
 
 export default function HandlerDashboard() {
@@ -18,6 +22,14 @@ export default function HandlerDashboard() {
   const [error, setError] = useState('');
   const [activeReport, setActiveReport] = useState(null);
   const [updating, setUpdating] = useState(false);
+  const [handlers, setHandlers] = useState([]);
+  const [handlerSelection, setHandlerSelection] = useState('');
+  const [loadingHandlers, setLoadingHandlers] = useState(false);
+
+  const tenantId = activeReport?.type === 'internal'
+    ? activeReport.org_id
+    : activeReport?.station_id;
+  const tenantRole = activeReport?.type === 'internal' ? 'organisation' : 'police';
 
   async function loadReports() {
     setLoading(true);
@@ -34,6 +46,26 @@ export default function HandlerDashboard() {
 
   useEffect(() => { loadReports(); }, []);
 
+  useEffect(() => {
+    if (!activeReport || !tenantId) return;
+    let active = true;
+    setLoadingHandlers(true);
+    fetchTenantHandlers(token, tenantRole, tenantId)
+      .then(data => {
+        if (active) {
+          setHandlers(Array.isArray(data) ? data : []);
+          setHandlerSelection(activeReport.assigned_handler_id ? String(activeReport.assigned_handler_id) : '');
+        }
+      })
+      .catch(e => {
+        if (active) setError(e.response?.data?.message || 'Could not load tenant handlers');
+      })
+      .finally(() => {
+        if (active) setLoadingHandlers(false);
+      });
+    return () => { active = false; };
+  }, [activeReport?.id, tenantId, tenantRole, token]);
+
   async function handleStatusChange(reportId, newStatus) {
     setUpdating(true);
     try {
@@ -49,8 +81,32 @@ export default function HandlerDashboard() {
     }
   }
 
+  async function handleAssignHandler() {
+    if (!activeReport || !handlerSelection) return;
+    setUpdating(true);
+    setError('');
+    try {
+      const updated = await assignReport(token, activeReport.id, handlerSelection);
+      setActiveReport(prev => ({ ...prev, ...updated }));
+      await loadReports();
+    } catch (e) {
+      setError(e.response?.data?.message || 'Failed to assign handler');
+    } finally {
+      setUpdating(false);
+    }
+  }
+
+  function formatDeadline(value) {
+    if (!value) return 'Not set';
+    const deadline = new Date(value);
+    return `${deadline.toLocaleString()}${deadline < new Date() ? ' (overdue)' : ''}`;
+  }
+
   const statusColors = {
     submitted: 'status-submitted',
+    assigned: 'status-assigned',
+    under_investigation: 'status-investigation',
+    escalated: 'status-escalated',
     under_review: 'status-review',
     resolved: 'status-resolved',
     closed: 'status-closed',
@@ -101,7 +157,9 @@ export default function HandlerDashboard() {
                     <span className={`status-pill ${statusColors[r.status] || ''}`}>{r.status}</span>
                   </div>
                 </div>
-                <p className="report-meta">Filed {new Date(r.created_at).toLocaleDateString()}</p>
+                <p className="report-meta">
+                  Filed {new Date(r.created_at).toLocaleDateString()} &bull; {r.severity || 'medium'} priority
+                </p>
               </div>
             ))}
           </div>
@@ -118,6 +176,13 @@ export default function HandlerDashboard() {
                       <span className="muted" style={{ fontSize: '0.82rem' }}>
                         Filed on {new Date(activeReport.created_at).toLocaleString()}
                       </span>
+                      <div className="report-meta">
+                        Priority: <strong>{activeReport.severity || 'medium'}</strong>
+                        {' '}&bull; SLA deadline: {formatDeadline(activeReport.sla_due_at)}
+                      </div>
+                      <div className="report-meta">
+                        Assigned handler: <strong>{activeReport.assigned_handler?.name || 'Unassigned'}</strong>
+                      </div>
                     </div>
                     <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                       <span className={`status-pill ${statusColors[activeReport.status] || ''}`}>
@@ -274,7 +339,37 @@ export default function HandlerDashboard() {
                   </div>
                 </div>
 
-                <ChatThread reportId={activeReport.id} />
+                <div className="card">
+                  <h3>Assign case to a handler</h3>
+                  <label>
+                    Tenant handler
+                    <select
+                      value={handlerSelection}
+                      onChange={event => setHandlerSelection(event.target.value)}
+                      disabled={loadingHandlers || updating}
+                    >
+                      <option value="">Select a handler</option>
+                      {handlers.map(handler => (
+                        <option key={handler.id} value={handler.id}>{handler.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    className="btn-outline"
+                    onClick={handleAssignHandler}
+                    disabled={!handlerSelection || updating || loadingHandlers}
+                  >
+                    {updating ? 'Saving...' : 'Assign handler'}
+                  </button>
+                  {!loadingHandlers && handlers.length === 0 && (
+                    <p className="muted">No registered handlers are available for this tenant.</p>
+                  )}
+                </div>
+
+                <EvidencePanel reportId={activeReport.id} />
+                <CaseTimeline reportId={activeReport.id} />
+                <ChatThread key={activeReport.id} reportId={activeReport.id} />
               </>
             )}
           </div>

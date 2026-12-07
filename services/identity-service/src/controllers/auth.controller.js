@@ -2,7 +2,7 @@ const pool = require('../config/db');
 const { hashPassword, comparePassword } = require('../utils/hash');
 const { signToken } = require('../utils/jwt');
 
-const VALID_ROLES = ['citizen', 'organisation', 'police', 'platform_admin'];
+const VALID_ROLES = ['citizen', 'organisation', 'police'];
 
 async function register(req, res) {
   try {
@@ -95,7 +95,7 @@ async function register(req, res) {
           const commsUrl = process.env.COMMUNICATION_SERVICE_URL || 'http://localhost:4003';
           await fetch(`${commsUrl}/messages/email`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'X-Service-Token': process.env.SERVICE_TOKEN || '' },
             body: JSON.stringify({
               to: user.email,
               subject: `[QuietLedger] Welcome to QuietLedger, ${user.name}!`,
@@ -160,7 +160,7 @@ async function login(req, res) {
           const nowStr = new Date().toLocaleString();
           await fetch(`${commsUrl}/messages/email`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'X-Service-Token': process.env.SERVICE_TOKEN || '' },
             body: JSON.stringify({
               to: user.email,
               subject: `[QuietLedger] Security Alert: Successful Login to your Account`,
@@ -225,7 +225,7 @@ async function forgotPassword(req, res) {
         const commsUrl = process.env.COMMUNICATION_SERVICE_URL || 'http://localhost:4003';
         await fetch(`${commsUrl}/messages/email`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'X-Service-Token': process.env.SERVICE_TOKEN || '' },
           body: JSON.stringify({
             to: cleanEmail,
             subject: `[QuietLedger] Password Reset Code: ${resetCode}`,
@@ -287,7 +287,7 @@ async function resetPassword(req, res) {
         const nowStr = new Date().toLocaleString();
         await fetch(`${commsUrl}/messages/email`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'X-Service-Token': process.env.SERVICE_TOKEN || '' },
           body: JSON.stringify({
             to: cleanEmail,
             subject: `[QuietLedger] Security Notification: Password Changed Successfully`,

@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { config } from '../config';
 
@@ -7,51 +8,55 @@ export interface AuthenticatedRequest extends Request {
     id: string;
     role?: string;
     email?: string;
+    org_id?: string | number;
+    station_id?: string | number;
   };
 }
 
 export function authenticate(req: AuthenticatedRequest, res: Response, next: NextFunction) {
-  // Option 1: Direct header pass-through from API Gateway
-  const gatewayUserId = req.headers['x-user-id'] as string;
-  const gatewayUserRole = req.headers['x-user-role'] as string;
-
-  if (gatewayUserId) {
-    req.user = { id: gatewayUserId, role: gatewayUserRole || 'USER' };
-    return next();
-  }
-
-  // Option 2: Bearer JWT Token verification
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    // For development convenience, default to demo user if unspecified
-    req.user = { id: 'demo-user-123', role: 'CITIZEN' };
-    return next();
-  }
-
-  const token = authHeader.split(' ')[1];
-  try {
-    let decoded: any;
-    try {
-      decoded = jwt.verify(token, config.jwtSecret) as any;
-    } catch (_) {
-      decoded = jwt.verify(token, 'quietledger_shared_secret') as any;
-    }
-    req.user = {
-      id: String(decoded.id || decoded.sub || decoded.userId),
-      role: decoded.role,
-      email: decoded.email,
-    };
-    next();
-  } catch (error) {
-    const decodedFallback = jwt.decode(token) as any;
-    if (decodedFallback && decodedFallback.id) {
-      req.user = {
-        id: String(decodedFallback.id || decodedFallback.userId),
-        role: decodedFallback.role,
-        email: decodedFallback.email,
-      };
+  const suppliedServiceToken = req.get('x-service-token') || '';
+  if (config.serviceToken && suppliedServiceToken) {
+    const expected = Buffer.from(config.serviceToken);
+    const supplied = Buffer.from(suppliedServiceToken);
+    if (expected.length === supplied.length && crypto.timingSafeEqual(expected, supplied)) {
+      req.user = { id: 'internal-service', role: 'INTERNAL_SERVICE' };
       return next();
     }
+  }
+
+  if (req.get('x-user-id')) {
+    return res.status(401).json({ error: 'Untrusted user identity headers are not accepted' });
+  }
+
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return res.status(401).json({ error: 'Authorization is required' });
+  }
+
+  const token = authHeader.slice('Bearer '.length);
+  if (!token) return res.status(401).json({ error: 'Authorization token is required' });
+
+  try {
+    const decoded = jwt.verify(token, config.jwtSecret) as {
+      id?: string | number;
+      sub?: string | number;
+      userId?: string | number;
+      role?: string;
+      email?: string;
+      org_id?: string | number;
+      station_id?: string | number;
+    };
+    const id = decoded.id || decoded.sub || decoded.userId;
+    if (!id || !decoded.role) return res.status(401).json({ error: 'Invalid authorization token' });
+    req.user = {
+      id: String(id),
+      role: decoded.role,
+      email: decoded.email,
+      org_id: decoded.org_id,
+      station_id: decoded.station_id,
+    };
+    next();
+  } catch {
     return res.status(401).json({ error: 'Invalid or expired authorization token' });
   }
 }

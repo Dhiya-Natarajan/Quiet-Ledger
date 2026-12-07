@@ -3,6 +3,12 @@ const axios = require('axios');
 const COMMUNICATION_URL = process.env.COMMUNICATION_SERVICE_URL || 'http://localhost:4003';
 const TIMEOUT_MS = 3500;
 
+function serviceHeaders() {
+  const token = process.env.SERVICE_TOKEN;
+  if (!token) throw new Error('SERVICE_TOKEN is required for communication-service calls');
+  return { 'X-Service-Token': token };
+}
+
 /**
  * Low-level notification dispatcher
  */
@@ -10,6 +16,7 @@ async function sendNotification(payload) {
   try {
     const res = await axios.post(`${COMMUNICATION_URL}/notifications`, payload, {
       timeout: TIMEOUT_MS,
+      headers: serviceHeaders(),
     });
     return res.data;
   } catch (err) {
@@ -25,6 +32,7 @@ async function sendEmail(payload) {
   try {
     const res = await axios.post(`${COMMUNICATION_URL}/messages/email`, payload, {
       timeout: TIMEOUT_MS,
+      headers: serviceHeaders(),
     });
     return res.data;
   } catch (err) {
@@ -40,6 +48,7 @@ async function sendSms(payload) {
   try {
     const res = await axios.post(`${COMMUNICATION_URL}/messages/sms`, payload, {
       timeout: TIMEOUT_MS,
+      headers: serviceHeaders(),
     });
     return res.data;
   } catch (err) {
@@ -67,7 +76,7 @@ async function notifyReportCreated({ report, reporter, entity }) {
     await sendNotification({
       userId: handlerTargetUserId,
       type: report.type === 'internal' ? 'WORKPLACE_COMPLAINT' : 'POLICE_INCIDENT',
-      title: `Case Assigned: ${reportTitle}`,
+      title: `New Report #${report.id}: ${reportTitle}`,
       message: `A new ${report.type} case has been routed to your queue. Filed by: ${reporterTokenLabel}.`,
       link: `/reports/${report.id}`,
     });
@@ -123,7 +132,7 @@ async function notifyStatusUpdated({ report, oldStatus, newStatus, reporter }) {
       await sendNotification({
         userId: String(report.reporter_id),
         type: 'STATUS_CHANGED',
-        title: `Status Updated: ${reportTitle}`,
+        title: `Report #${report.id} status updated`,
         message: `Your report status changed from "${oldStatus}" to "${newStatus.toUpperCase()}".`,
         link: `/reports/${report.id}`,
       });
@@ -146,7 +155,7 @@ async function notifyStatusUpdated({ report, oldStatus, newStatus, reporter }) {
       await sendNotification({
         userId: handlerTargetUserId,
         type: 'STATUS_CHANGED',
-        title: `Case Status Updated: ${reportTitle}`,
+        title: `Report #${report.id} status updated`,
         message: `Report #${report.id} transitioned from "${oldStatus}" to "${newStatus.toUpperCase()}".`,
         link: `/reports/${report.id}`,
       });
@@ -185,6 +194,65 @@ async function notifyMessageSent({ report, message, senderId, senderName }) {
   }
 }
 
+async function notifyHandlerAssigned({ report, handler, actorId }) {
+  const caseTitle = report.title || `Report #${report.id}`;
+  const queueUserId = report.type === 'internal'
+    ? `org-${report.org_id}`
+    : `station-${report.station_id}`;
+  const notifications = [
+    sendNotification({
+      userId: String(report.reporter_id),
+      type: 'HANDLER_ASSIGNED',
+      title: `Handler assigned to Report #${report.id}`,
+      message: `${handler.name} was assigned to your case "${caseTitle}".`,
+      link: '/dashboard',
+    }),
+    sendNotification({
+      userId: queueUserId,
+      type: 'HANDLER_ASSIGNED',
+      title: `Handler assigned to Report #${report.id}`,
+      message: `${handler.name} was assigned to "${caseTitle}".`,
+      link: '/dashboard',
+    }),
+  ];
+
+  if (String(handler.id) !== String(actorId)) {
+    notifications.push(sendNotification({
+      userId: String(handler.id),
+      type: 'CASE_ASSIGNED',
+      title: `Report #${report.id} assigned to you`,
+      message: `You were assigned to "${caseTitle}".`,
+      link: '/dashboard',
+    }));
+  }
+  await Promise.all(notifications);
+}
+
+async function notifyEvidenceAdded({ report, evidence }) {
+  const caseTitle = report.title || `Report #${report.id}`;
+  const queueUserId = report.type === 'internal'
+    ? `org-${report.org_id}`
+    : `station-${report.station_id}`;
+  const message = `New evidence "${evidence.file_name}" was added to Report #${report.id} (${caseTitle}).`;
+
+  await Promise.all([
+    sendNotification({
+      userId: queueUserId,
+      type: 'EVIDENCE_ADDED',
+      title: `Evidence added to Report #${report.id}`,
+      message,
+      link: '/dashboard',
+    }),
+    sendNotification({
+      userId: String(report.reporter_id),
+      type: 'CASE_TIMELINE_UPDATED',
+      title: `Case update: Report #${report.id}`,
+      message: `New evidence was added to "${caseTitle}".`,
+      link: '/dashboard',
+    }),
+  ]);
+}
+
 /**
  * Emergency break-glass disclosure alert
  */
@@ -203,6 +271,14 @@ async function notifyBreakGlass({ report, adminUser, reporterUser, reason, targe
       title: `🚨 BREAK-GLASS EXECUTED: Report #${report.id}`,
       message: `Admin ${adminName} unmasked identity for Report #${report.id}. Citizen: ${citizenInfo}. Escalated to: ${targetDesc}. Reason: "${reason}"`,
       link: `/reports/admin/audit-logs`,
+    });
+
+    await sendNotification({
+      userId: String(report.reporter_id),
+      type: 'CASE_TIMELINE_UPDATED',
+      title: `Case update: Report #${report.id}`,
+      message: `An authorized identity disclosure was recorded for "${report.title || `Report #${report.id}`}."`,
+      link: '/dashboard',
     });
 
     // 2. Alert Target Handler (Organisation or Police Station) with citizen details
@@ -240,5 +316,7 @@ module.exports = {
   notifyReportCreated,
   notifyStatusUpdated,
   notifyMessageSent,
+  notifyHandlerAssigned,
+  notifyEvidenceAdded,
   notifyBreakGlass,
 };

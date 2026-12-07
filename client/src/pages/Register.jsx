@@ -17,7 +17,7 @@ export default function Register() {
   // Modal state for "not listed" request
   const [showRequestModal, setShowRequestModal] = useState(false);
   const [requestType, setRequestType] = useState(''); // 'org' or 'station'
-  const [reqForm, setReqForm] = useState({ name: '', contact_email: '', contact_phone: '' });
+  const [reqForm, setReqForm] = useState({ name: '', contact_email: '', contact_phone: '', lat: '', lng: '' });
   const [reqSuccess, setReqSuccess] = useState('');
   const [reqError, setReqError] = useState('');
   const [reqSubmitting, setReqSubmitting] = useState(false);
@@ -92,7 +92,7 @@ export default function Register() {
 
   function openRequestModal(type) {
     setRequestType(type);
-    setReqForm({ name: '', contact_email: '', contact_phone: '' });
+    setReqForm({ name: '', contact_email: '', contact_phone: '', lat: '', lng: '' });
     setReqSuccess('');
     setReqError('');
     setShowRequestModal(true);
@@ -106,7 +106,11 @@ export default function Register() {
       if (requestType === 'org') {
         await requestOrganisation(reqForm);
       } else {
-        await requestStation(reqForm);
+        await requestStation({
+          ...reqForm,
+          lat: reqForm.lat === '' ? undefined : Number(reqForm.lat),
+          lng: reqForm.lng === '' ? undefined : Number(reqForm.lng),
+        });
       }
       setReqSuccess('Request submitted! An admin will review and approve it. Once approved, it will appear in the dropdown.');
       if (requestType === 'org') {
@@ -178,7 +182,6 @@ export default function Register() {
                 <option value="citizen">Citizen / Employee (files reports)</option>
                 <option value="organisation">Organisation Handler (HR/Compliance — reviews reports sent to your org)</option>
                 <option value="police">Police Station Handler (reviews reports sent to your station)</option>
-                <option value="platform_admin">Platform Admin</option>
               </select>
             </label>
 
@@ -280,6 +283,18 @@ export default function Register() {
                     onChange={e => setReqForm(f => ({ ...f, contact_phone: e.target.value }))}
                     placeholder="+91 44 1234 5678" />
                 </label>
+                {requestType === 'station' && (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                    <label>Latitude
+                      <input type="number" min="-90" max="90" step="any" value={reqForm.lat}
+                        onChange={e => setReqForm(f => ({ ...f, lat: e.target.value }))} />
+                    </label>
+                    <label>Longitude
+                      <input type="number" min="-180" max="180" step="any" value={reqForm.lng}
+                        onChange={e => setReqForm(f => ({ ...f, lng: e.target.value }))} />
+                    </label>
+                  </div>
+                )}
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
                   <button className="btn-primary" type="submit" disabled={reqSubmitting}>
                     {reqSubmitting ? 'Submitting...' : 'Submit Request'}

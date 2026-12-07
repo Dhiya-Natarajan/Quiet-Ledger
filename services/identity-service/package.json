@@ -4,7 +4,8 @@
   "main": "src/index.js",
   "scripts": {
     "dev": "nodemon src/index.js",
-    "start": "node src/index.js"
+    "start": "node src/index.js",
+    "seed:admin": "node src/scripts/seed-admin.js"
   },
   "dependencies": {
     "express": "^4.19.2",

@@ -6,6 +6,7 @@ export const config = {
   nodeEnv: process.env.NODE_ENV || 'development',
   databaseUrl: process.env.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/communication_db?schema=public',
   jwtSecret: process.env.JWT_SECRET || 'super-secret-communication-jwt-key',
+  serviceToken: process.env.SERVICE_TOKEN || '',
 
   email: {
     host: process.env.SMTP_HOST || 'smtp.ethereal.email',

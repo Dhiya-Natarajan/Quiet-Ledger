@@ -1,5 +1,8 @@
 import { Server as HttpServer } from 'http';
 import { Server as SocketIOServer, Socket } from 'socket.io';
+import jwt from 'jsonwebtoken';
+import { config } from '../../config';
+import { prisma } from '../../services/db';
 
 let io: SocketIOServer | null = null;
 
@@ -11,31 +14,69 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
     },
   });
 
+  io.use((socket, next) => {
+    const token = socket.handshake.auth.token;
+    if (typeof token !== 'string' || !token) {
+      return next(new Error('Authentication required'));
+    }
+    try {
+      const decoded = jwt.verify(token, config.jwtSecret) as { id?: string | number; sub?: string | number };
+      const userId = decoded.id || decoded.sub;
+      if (!userId) return next(new Error('Invalid authentication token'));
+      socket.data.userId = String(userId);
+      next();
+    } catch {
+      next(new Error('Invalid or expired authentication token'));
+    }
+  });
+
   io.on('connection', (socket: Socket) => {
-    const userId = (socket.handshake.query.userId as string) || (socket.handshake.headers['x-user-id'] as string) || 'guest';
+    const userId = socket.data.userId as string;
     console.log(`[Socket.IO] Client connected: ${socket.id} (UserId: ${userId})`);
 
     // Automatically join user's private notification channel room
     socket.join(`user:${userId}`);
 
     // Join conversation rooms
-    socket.on('join_conversation', (conversationId: string) => {
-      socket.join(`conversation:${conversationId}`);
-      console.log(`[Socket.IO] User ${userId} joined room: conversation:${conversationId}`);
+    socket.on('join_conversation', async (conversationId: string) => {
+      if (typeof conversationId !== 'string' || conversationId.length > 128) return;
+      try {
+        const membership = await prisma.conversationMember.findFirst({
+          where: { conversationId, userId },
+        });
+        if (!membership) {
+          socket.emit('room_access_denied', { conversationId });
+          return;
+        }
+        await socket.join(`conversation:${conversationId}`);
+        console.log(`[Socket.IO] User ${userId} joined room: conversation:${conversationId}`);
+      } catch (error) {
+        console.error('[Socket.IO] Could not verify conversation membership:', error);
+        socket.emit('room_access_denied', { conversationId });
+      }
     });
 
     socket.on('leave_conversation', (conversationId: string) => {
+      if (typeof conversationId !== 'string' || conversationId.length > 128) return;
       socket.leave(`conversation:${conversationId}`);
       console.log(`[Socket.IO] User ${userId} left room: conversation:${conversationId}`);
     });
 
     // Handle typing status updates
-    socket.on('typing_start', (data: { conversationId: string; userId: string }) => {
-      socket.to(`conversation:${data.conversationId}`).emit('user_typing', data);
+    socket.on('typing_start', (data: { conversationId: string }) => {
+      if (typeof data?.conversationId !== 'string' || !socket.rooms.has(`conversation:${data.conversationId}`)) return;
+      socket.to(`conversation:${data.conversationId}`).emit('user_typing', {
+        conversationId: data.conversationId,
+        userId,
+      });
     });
 
-    socket.on('typing_stop', (data: { conversationId: string; userId: string }) => {
-      socket.to(`conversation:${data.conversationId}`).emit('user_stopped_typing', data);
+    socket.on('typing_stop', (data: { conversationId: string }) => {
+      if (typeof data?.conversationId !== 'string' || !socket.rooms.has(`conversation:${data.conversationId}`)) return;
+      socket.to(`conversation:${data.conversationId}`).emit('user_stopped_typing', {
+        conversationId: data.conversationId,
+        userId,
+      });
     });
 
     socket.on('disconnect', () => {

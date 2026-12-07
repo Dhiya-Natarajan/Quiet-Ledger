@@ -41,6 +41,14 @@ export async function fetchApprovedStations() {
   return res.data;
 }
 
+export async function fetchTenantHandlers(token, role, tenantId) {
+  const res = await axios.get(`${IDENTITY_URL}/handlers`, {
+    ...authHeaders(token),
+    params: { role, tenantId },
+  });
+  return res.data;
+}
+
 export async function requestOrganisation(data) {
   const res = await axios.post(`${IDENTITY_URL}/organisations/request`, data);
   return res.data;

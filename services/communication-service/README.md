@@ -16,6 +16,14 @@ Following the **Distributed Database Management System (DDBMS)** database-per-se
 
 ## 2. Key Capabilities
 
+### Current in-app event coverage
+- New reports create a notification for the organisation/police-station queue and the reporting client.
+- Case status changes notify both the reporter and the tenant queue. Handler assignment and evidence uploads also notify the reporter and queue; assignments notify the selected handler directly.
+- New chat messages notify the other party (reporter or tenant queue), and new organisation/station registration requests notify the platform-admin queue.
+- Approval/rejection decisions notify the tenant queue and email the request's contact address. Rejected applicants cannot sign in, so email is their notification channel.
+- Notifications are stored in `communication_db`; the client fetches the logged-in user's and tenant/admin queue's feeds on sign-in and refreshes them every four seconds. The client currently uses polling; it does not subscribe to the Socket.IO events.
+- Email is external only when SMTP credentials are configured. Without SMTP configuration, the service uses an Ethereal test mailbox when available, or a JSON transport fallback. SMS is mock-only by default in the local Compose setup; Kafka is disabled.
+
 ### 📧 Live Gmail SMTP Email Engine
 - Authenticated via Google App Passwords over port `587` with STARTTLS.
 - Fallback developer sandbox via Nodemailer Ethereal Email (`smtp.ethereal.email`).
@@ -151,12 +159,13 @@ PORT=4003
 NODE_ENV=development
 DATABASE_URL="postgresql://postgres:postgres@localhost:5432/communication_db?schema=public"
 JWT_SECRET="quietledger_shared_secret"
+SERVICE_TOKEN="change_this_to_a_different_long_random_service_token"
 
 # Gmail SMTP Configuration
 SMTP_HOST="smtp.gmail.com"
 SMTP_PORT=587
 SMTP_USER="quietledgersupport@gmail.com"
-SMTP_PASS="pgdrpzrymeimkjus"
+SMTP_PASS="your_16_character_app_password"
 EMAIL_FROM="quietledgersupport@gmail.com"
 
 # SMS Configuration (Twilio)

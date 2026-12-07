@@ -1,11 +1,15 @@
-import { Router, Request, Response } from 'express';
+import { Router, Response } from 'express';
+import { authenticate, AuthenticatedRequest } from '../middleware/auth';
 import { processCommunicationEvent, EventPayload } from '../modules/events/kafkaConsumer';
 
 const router = Router();
 
 // POST /events/simulate - Trigger/Simulate Kafka Event manually
-router.post('/simulate', async (req: Request, res: Response) => {
+router.post('/simulate', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
+    if (req.user?.role !== 'INTERNAL_SERVICE') {
+      return res.status(403).json({ error: 'Only trusted services can simulate communication events' });
+    }
     const {
       eventType,
       caseId,
