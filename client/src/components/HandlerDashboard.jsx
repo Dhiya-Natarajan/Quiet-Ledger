@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { fetchAssignedReports, updateReportStatus, assignReport } from '../api/reports';
+import { fetchAssignedReports, updateReportStatus, setReportPriority, assignReport } from '../api/reports';
 import { fetchTenantHandlers } from '../api/auth';
 import ChatThread from './ChatThread';
 import EvidencePanel from './EvidencePanel';
@@ -24,6 +24,7 @@ export default function HandlerDashboard() {
   const [updating, setUpdating] = useState(false);
   const [handlers, setHandlers] = useState([]);
   const [handlerSelection, setHandlerSelection] = useState('');
+  const [prioritySelection, setPrioritySelection] = useState('');
   const [loadingHandlers, setLoadingHandlers] = useState(false);
 
   const tenantId = activeReport?.type === 'internal'
@@ -45,6 +46,10 @@ export default function HandlerDashboard() {
   }
 
   useEffect(() => { loadReports(); }, []);
+
+  useEffect(() => {
+    setPrioritySelection(activeReport?.severity || '');
+  }, [activeReport?.id, activeReport?.severity]);
 
   useEffect(() => {
     if (!activeReport || !tenantId) return;
@@ -91,6 +96,21 @@ export default function HandlerDashboard() {
       await loadReports();
     } catch (e) {
       setError(e.response?.data?.message || 'Failed to assign handler');
+    } finally {
+      setUpdating(false);
+    }
+  }
+
+  async function handleSetPriority() {
+    if (!activeReport || !prioritySelection) return;
+    setUpdating(true);
+    setError('');
+    try {
+      const updated = await setReportPriority(token, activeReport.id, prioritySelection);
+      setActiveReport(prev => ({ ...prev, ...updated }));
+      await loadReports();
+    } catch (e) {
+      setError(e.response?.data?.message || 'Failed to set case priority');
     } finally {
       setUpdating(false);
     }
@@ -158,7 +178,7 @@ export default function HandlerDashboard() {
                   </div>
                 </div>
                 <p className="report-meta">
-                  Filed {new Date(r.created_at).toLocaleDateString()} &bull; {r.severity || 'medium'} priority
+                  Filed {new Date(r.created_at).toLocaleDateString()} &bull; {r.severity || 'Priority pending triage'}
                 </p>
               </div>
             ))}
@@ -177,8 +197,10 @@ export default function HandlerDashboard() {
                         Filed on {new Date(activeReport.created_at).toLocaleString()}
                       </span>
                       <div className="report-meta">
-                        Priority: <strong>{activeReport.severity || 'medium'}</strong>
-                        {' '}&bull; SLA deadline: {formatDeadline(activeReport.sla_due_at)}
+                        Priority: <strong>{activeReport.severity || 'Pending handler triage'}</strong>
+                        {' '}&bull; SLA deadline: {activeReport.sla_due_at
+                          ? formatDeadline(activeReport.sla_due_at)
+                          : 'Starts after priority is set'}
                       </div>
                       <div className="report-meta">
                         Assigned handler: <strong>{activeReport.assigned_handler?.name || 'Unassigned'}</strong>
@@ -337,6 +359,36 @@ export default function HandlerDashboard() {
                       </div>
                     </div>
                   </div>
+                </div>
+
+                <div className="card">
+                  <h3>Case triage priority</h3>
+                  {!activeReport.severity && (
+                    <p className="muted">Set the case priority for your tenant. The response-time target starts when priority is set.</p>
+                  )}
+                  <label>
+                    Priority
+                    <select
+                      value={prioritySelection}
+                      onChange={event => setPrioritySelection(event.target.value)}
+                      disabled={updating || ['resolved', 'closed'].includes(activeReport.status)}
+                    >
+                      <option value="">Select priority</option>
+                      <option value="low">Low - response target 7 days</option>
+                      <option value="medium">Medium - response target 3 days</option>
+                      <option value="high">High - response target 24 hours</option>
+                      <option value="critical">Critical - response target 4 hours</option>
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    onClick={handleSetPriority}
+                    disabled={!prioritySelection || prioritySelection === activeReport.severity ||
+                      updating || ['resolved', 'closed'].includes(activeReport.status)}
+                  >
+                    {updating ? 'Saving...' : activeReport.severity ? 'Update priority' : 'Set priority'}
+                  </button>
                 </div>
 
                 <div className="card">

@@ -31,6 +31,8 @@ module.exports = {
     request('get', `/internal/cases/${encodeURIComponent(reportId)}`),
   updateStatus: (reportId, status, actorId) =>
     request('patch', `/internal/cases/${encodeURIComponent(reportId)}/status`, { status, actorId }),
+  setPriority: (reportId, severity, actorId) =>
+    request('patch', `/internal/cases/${encodeURIComponent(reportId)}/priority`, { severity, actorId }),
   assignHandler: (reportId, data) =>
     request('patch', `/internal/cases/${encodeURIComponent(reportId)}/assignment`, data),
   recordEvent: (reportId, data) =>

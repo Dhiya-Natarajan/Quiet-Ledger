@@ -26,6 +26,15 @@ export async function updateReportStatus(token, reportId, status) {
   return res.data;
 }
 
+export async function setReportPriority(token, reportId, severity) {
+  const res = await axios.patch(
+    `${INTAKE_URL}/reports/${reportId}/priority`,
+    { severity },
+    authHeaders(token)
+  );
+  return res.data;
+}
+
 export async function assignReport(token, reportId, handlerId) {
   const res = await axios.patch(
     `${INTAKE_URL}/reports/${reportId}/assignment`,

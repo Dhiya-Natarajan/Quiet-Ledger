@@ -22,7 +22,6 @@ export default function CitizenDashboard() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [reportType, setReportType] = useState('external'); // 'external' = police, 'internal' = org
-  const [severity, setSeverity] = useState('medium');
   const [orgId, setOrgId] = useState('');
   const [stationId, setStationId] = useState('');
   const [lat, setLat] = useState('');
@@ -69,7 +68,6 @@ export default function CitizenDashboard() {
         type: reportType,
         orgId: reportType === 'internal' ? orgId : undefined,
         stationId: reportType === 'external' ? stationId : undefined,
-        severity,
         lat: reportType === 'external' && !stationId && lat !== '' ? Number(lat) : undefined,
         lng: reportType === 'external' && !stationId && lng !== '' ? Number(lng) : undefined,
         isAnonymous,
@@ -81,7 +79,6 @@ export default function CitizenDashboard() {
       setLat('');
       setLng('');
       setIsAnonymous(false);
-      setSeverity('medium');
       setSuccessMsg('Report submitted successfully!');
       setTrackingToken(report.tracking_token || '');
       loadReports();
@@ -144,15 +141,6 @@ export default function CitizenDashboard() {
               <label>Description
                 <textarea value={description} onChange={e => setDescription(e.target.value)}
                   placeholder="Describe the incident in detail..." rows={5} required />
-              </label>
-
-              <label>Case priority
-                <select name="severity" value={severity} onChange={e => setSeverity(e.target.value)}>
-                  <option value="low">Low - response target 7 days</option>
-                  <option value="medium">Medium - response target 3 days</option>
-                  <option value="high">High - response target 24 hours</option>
-                  <option value="critical">Critical - response target 4 hours</option>
-                </select>
               </label>
 
               <label>Report Type
@@ -265,8 +253,10 @@ export default function CitizenDashboard() {
                     {r.tracking_token && <> &bull; Tracking: <code style={{ fontSize: '0.75rem' }}>{r.tracking_token}</code></>}
                   </p>
                   <p className="report-meta">
-                    Priority: <strong>{r.severity || 'medium'}</strong>
-                    {r.sla_due_at && <> &bull; Response target: {formatDeadline(r.sla_due_at)}</>}
+                    Priority: <strong>{r.severity || 'Pending handler triage'}</strong>
+                    {r.sla_due_at
+                      ? <> &bull; Response target: {formatDeadline(r.sla_due_at)}</>
+                      : <> &bull; Response target starts after handler triage</>}
                   </p>
 
                   <div style={{ marginTop: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>

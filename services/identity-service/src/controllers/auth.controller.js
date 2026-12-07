@@ -93,7 +93,7 @@ async function register(req, res) {
       try {
         if (user.email) {
           const commsUrl = process.env.COMMUNICATION_SERVICE_URL || 'http://localhost:4003';
-          await fetch(`${commsUrl}/messages/email`, {
+          const response = await fetch(`${commsUrl}/messages/email`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-Service-Token': process.env.SERVICE_TOKEN || '' },
             body: JSON.stringify({
@@ -102,7 +102,14 @@ async function register(req, res) {
               body: `Hello ${user.name},\n\nYour account has been registered with role "${user.role.toUpperCase()}".\nEvery case on record, every identity off record.\n\nAccess the portal: http://localhost:5173`,
             }),
           });
-          console.log(`[IdentityService] Sent welcome email to ${user.email}`);
+          const delivery = await response.json();
+          if (!response.ok || !delivery.success) {
+            throw new Error(delivery.error || `Communication service returned ${response.status}`);
+          }
+          console.log(`[IdentityService] Welcome email accepted by Communication Service for ${user.email}`);
+          if (delivery.previewUrl) {
+            console.log(`[IdentityService] Email is only available in the Ethereal preview: ${delivery.previewUrl}`);
+          }
         }
       } catch (commsErr) {
         console.warn('[fail-open] Welcome email alert failed:', commsErr.message);

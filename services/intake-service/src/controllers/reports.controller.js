@@ -44,7 +44,7 @@ async function getCaseForReport(report) {
       type: report.type,
       orgId: report.org_id,
       stationId: report.station_id,
-      severity: ['low', 'medium', 'high', 'critical'].includes(report.severity) ? report.severity : 'medium',
+      severity: ['low', 'medium', 'high', 'critical'].includes(report.severity) ? report.severity : undefined,
       initialStatus: legacyStatuses.has(report.status) ? report.status : 'assigned',
       slaDueAt: report.sla_due_at || undefined,
       assignedHandlerId: report.assigned_handler_id || undefined,
@@ -81,7 +81,6 @@ async function getLegacyEvidence(reportId) {
 async function createReport(req, res) {
   try {
     const { title, type, orgId, stationId, isAnonymous, description, lat, lng } = req.body;
-    const severity = req.body.severity || 'medium';
     const reporterId = req.user.id;
 
     if (typeof description !== 'string' || !description.trim()) return res.status(400).json({ message: 'description is required' });
@@ -89,10 +88,6 @@ async function createReport(req, res) {
     const resolvedType = type || 'external';
     if (!['external', 'internal'].includes(resolvedType))
       return res.status(400).json({ message: 'type must be external or internal' });
-    if (!['low', 'medium', 'high', 'critical'].includes(severity)) {
-      return res.status(400).json({ message: 'severity must be low, medium, high or critical' });
-    }
-
     if (resolvedType === 'internal' && !orgId)
       return res.status(400).json({ message: 'orgId is required for internal reports' });
     if ((lat === undefined) !== (lng === undefined)) {
@@ -147,7 +142,6 @@ async function createReport(req, res) {
       type: route.type,
       orgId: route.orgId,
       stationId: route.stationId,
-      severity,
       initialStatus: 'assigned',
     });
     const finalReport = withCaseData(
@@ -312,6 +306,30 @@ async function updateReportStatus(req, res) {
   } catch (err) {
     console.error(err);
     res.status(err.status || 500).json({ message: err.message || 'Failed to update status' });
+  }
+}
+
+async function setReportPriority(req, res) {
+  try {
+    const { id } = req.params;
+    const { severity } = req.body;
+    if (!['low', 'medium', 'high', 'critical'].includes(severity)) {
+      return res.status(400).json({ message: 'severity must be low, medium, high or critical' });
+    }
+
+    const result = await pool.query('SELECT * FROM reports WHERE id=$1', [id]);
+    if (!result.rows.length) return res.status(404).json({ message: 'Report not found' });
+    const report = result.rows[0];
+    const expectedRole = report.type === 'internal' ? 'organisation' : 'police';
+    if (req.user.role !== expectedRole || !canAccessReport(req.user, report)) {
+      return res.status(403).json({ message: 'Only the assigned organisation or police station can set this case priority' });
+    }
+
+    const updatedCase = await caseManagementClient.setPriority(id, severity, req.user.id);
+    res.json(publicReport(withCaseData(report, updatedCase), report.tracking_token));
+  } catch (error) {
+    console.error('Could not set case priority:', error);
+    res.status(error.status || 500).json({ message: error.message || 'Could not set case priority' });
   }
 }
 
@@ -710,6 +728,7 @@ module.exports = {
   getMyReports,
   getAssignedReports,
   updateReportStatus,
+  setReportPriority,
   assignReport,
   getCaseTimeline,
   sendMessage,

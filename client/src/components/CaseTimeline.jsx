@@ -4,8 +4,12 @@ import { fetchCaseTimeline } from '../api/reports';
 
 function describeEvent(event) {
   const details = typeof event.details === 'string' ? JSON.parse(event.details) : event.details || {};
-  if (event.action === 'case_assigned') {
-    return `Case routed to ${details.queue || 'its tenant queue'} with ${details.severity || 'medium'} priority.`;
+  if (event.action === 'case_created') return 'Case created and routed to its tenant queue.';
+  if (event.action === 'priority_set') {
+    return `Case priority set to ${details.to}; response target started.`;
+  }
+  if (event.action === 'priority_changed') {
+    return `Case priority changed from ${details.from} to ${details.to}; response target recalculated.`;
   }
   if (event.action === 'handler_assigned') {
     return `Handler assignment updated${details.handler_name ? ` to ${details.handler_name}` : ''}.`;

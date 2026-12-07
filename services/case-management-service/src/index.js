@@ -30,8 +30,8 @@ async function start() {
       station_id BIGINT,
       status TEXT NOT NULL CHECK (status IN
         ('submitted', 'assigned', 'under_investigation', 'resolved', 'escalated', 'under_review', 'closed')),
-      severity TEXT NOT NULL CHECK (severity IN ('low', 'medium', 'high', 'critical')),
-      sla_due_at TIMESTAMPTZ NOT NULL,
+      severity TEXT CHECK (severity IN ('low', 'medium', 'high', 'critical')),
+      sla_due_at TIMESTAMPTZ,
       assigned_handler_id BIGINT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -39,6 +39,8 @@ async function start() {
              (type = 'external' AND station_id IS NOT NULL AND org_id IS NULL))
     )
   `);
+  await pool.query('ALTER TABLE cases ALTER COLUMN severity DROP NOT NULL');
+  await pool.query('ALTER TABLE cases ALTER COLUMN sla_due_at DROP NOT NULL');
   await pool.query(`
     CREATE TABLE IF NOT EXISTS case_timeline (
       id BIGSERIAL PRIMARY KEY,

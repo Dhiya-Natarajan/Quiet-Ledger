@@ -22,12 +22,13 @@ Following the **Distributed Database Management System (DDBMS)** database-per-se
 - New chat messages notify the other party (reporter or tenant queue), and new organisation/station registration requests notify the platform-admin queue.
 - Approval/rejection decisions notify the tenant queue and email the request's contact address. Rejected applicants cannot sign in, so email is their notification channel.
 - Notifications are stored in `communication_db`; the client fetches the logged-in user's and tenant/admin queue's feeds on sign-in and refreshes them every four seconds. The client currently uses polling; it does not subscribe to the Socket.IO events.
-- Email is external only when SMTP credentials are configured. Without SMTP configuration, the service uses an Ethereal test mailbox when available, or a JSON transport fallback. SMS is mock-only by default in the local Compose setup; Kafka is disabled.
+- Email is external only when SMTP credentials are configured. Without SMTP configuration, the service uses an Ethereal test mailbox when available, or a JSON transport fallback; Ethereal acceptance is a preview, not delivery to the recipient. SMS is mock-only by default in the local Compose setup; Kafka is disabled.
 
-### 📧 Live Gmail SMTP Email Engine
-- Authenticated via Google App Passwords over port `587` with STARTTLS.
-- Fallback developer sandbox via Nodemailer Ethereal Email (`smtp.ethereal.email`).
-- Automated delivery to real personal inboxes (`quietledgersupport@gmail.com`).
+### Gmail SMTP configuration
+- Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, and `EMAIL_FROM` in `services/communication-service/.env`; Docker Compose loads this service-specific file.
+- Gmail uses port `587` with STARTTLS. Use a newly generated Google App Password; never commit it or use it as the Platform Admin web-login password.
+- Set `SMTP_USER` and `EMAIL_FROM` to the sender account (or a Gmail-authorized alias).
+- Without SMTP credentials, email is sent only to an Ethereal preview mailbox when available. The service logs a preview URL; this is not delivery to the recipient's inbox.
 
 ### 🔐 Security & Account Notifications
 - **Login Security Alert Emails:** Dispatched automatically upon every user login, detailing the timestamp, account role, and security advisory.
@@ -161,12 +162,12 @@ DATABASE_URL="postgresql://postgres:postgres@localhost:5432/communication_db?sch
 JWT_SECRET="quietledger_shared_secret"
 SERVICE_TOKEN="change_this_to_a_different_long_random_service_token"
 
-# Gmail SMTP Configuration
+# Gmail SMTP Configuration (put real values in the ignored repository-root .env)
 SMTP_HOST="smtp.gmail.com"
 SMTP_PORT=587
-SMTP_USER="quietledgersupport@gmail.com"
-SMTP_PASS="your_16_character_app_password"
-EMAIL_FROM="quietledgersupport@gmail.com"
+SMTP_USER="your-sender@gmail.com"
+SMTP_PASS="your_new_google_app_password"
+EMAIL_FROM="your-sender@gmail.com"
 
 # SMS Configuration (Twilio)
 TWILIO_ACCOUNT_SID=""

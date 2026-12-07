@@ -89,9 +89,7 @@ export async function sendEmail(params: SendEmailParams) {
 
   try {
     const activeTransporter = await getTransporter();
-    const fromAddress = config.email.user 
-      ? `"QuietLedger Alerts" <${config.email.user}>` 
-      : config.email.from;
+    const fromAddress = `"QuietLedger Alerts" <${config.email.from}>`;
 
     const mailOptions = {
       from: fromAddress,
@@ -109,9 +107,12 @@ export async function sendEmail(params: SendEmailParams) {
     };
 
     const info = await activeTransporter.sendMail(mailOptions);
-    console.log(`[Email] Sent email to ${to}: ${subject} (MessageID: ${info.messageId})`);
-    if (nodemailer.getTestMessageUrl(info)) {
-      console.log(`[Email] Preview URL: ${nodemailer.getTestMessageUrl(info)}`);
+    const previewUrl = nodemailer.getTestMessageUrl(info);
+    if (previewUrl) {
+      console.log(`[Email] Accepted by Ethereal preview transport for ${to}; this is not a real email delivery.`);
+      console.log(`[Email] Preview URL: ${previewUrl}`);
+    } else {
+      console.log(`[Email] Accepted by SMTP transport for ${to}: ${subject} (MessageID: ${info.messageId})`);
     }
 
     if (logId) {
@@ -124,7 +125,7 @@ export async function sendEmail(params: SendEmailParams) {
       });
     }
 
-    return { success: true, messageId: info.messageId, logId };
+    return { success: true, messageId: info.messageId, logId, ...(previewUrl ? { previewUrl } : {}) };
   } catch (error: any) {
     console.error(`[Email] Failed to send email to ${to}:`, error);
     if (error.code === 'EAUTH') {

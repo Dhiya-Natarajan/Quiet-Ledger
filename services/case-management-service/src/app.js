@@ -71,7 +71,7 @@ function createApp({ pool }) {
       assignedHandlerId,
     } = req.body;
     if (!Number.isInteger(Number(reportId)) || !Number.isInteger(Number(reporterId)) ||
-        !['internal', 'external'].includes(type) || !isSeverity(severity || 'medium')) {
+        !['internal', 'external'].includes(type) || (severity != null && !isSeverity(severity))) {
       return res.status(400).json({ error: 'Invalid report case data' });
     }
     if ((type === 'internal' && (!orgId || stationId)) ||
@@ -98,8 +98,8 @@ function createApp({ pool }) {
             orgId || null,
             stationId || null,
             status,
-            severity || 'medium',
-            slaDueAt || getSlaDeadline(severity || 'medium'),
+            severity || null,
+            slaDueAt || (severity ? getSlaDeadline(severity) : null),
             assignedHandlerId || null,
           ]
         );
@@ -110,11 +110,11 @@ function createApp({ pool }) {
         await appendEvent(tx, {
           reportId,
           actorId: reporterId,
-          action: 'case_assigned',
+          action: 'case_created',
           details: {
             status,
-            severity: severity || 'medium',
-            sla_due_at: result.rows[0].sla_due_at,
+            ...(severity ? { severity } : {}),
+            ...(result.rows[0].sla_due_at ? { sla_due_at: result.rows[0].sla_due_at } : {}),
           },
         });
         return result.rows[0];
@@ -134,6 +134,54 @@ function createApp({ pool }) {
     } catch (error) {
       console.error('Could not fetch case:', error);
       res.status(500).json({ error: 'Could not fetch case' });
+    }
+  });
+
+  app.patch('/internal/cases/:reportId/priority', async (req, res) => {
+    const { severity, actorId } = req.body;
+    if (!isSeverity(severity) || !actorId || !Number.isInteger(Number(actorId))) {
+      return res.status(400).json({ error: 'A valid severity and actorId are required' });
+    }
+
+    try {
+      const updated = await transaction(async (tx) => {
+        await tx.query('SELECT pg_advisory_xact_lock($1)', [Number(req.params.reportId)]);
+        const current = await tx.query(
+          'SELECT * FROM cases WHERE report_id=$1 FOR UPDATE',
+          [req.params.reportId]
+        );
+        if (!current.rows.length) return null;
+        const item = current.rows[0];
+        if (['resolved', 'closed'].includes(item.status)) {
+          const error = new Error('Cannot set priority on a finalized case');
+          error.status = 409;
+          throw error;
+        }
+        if (item.severity === severity) return item;
+
+        const slaDueAt = getSlaDeadline(severity);
+        const result = await tx.query(
+          'UPDATE cases SET severity=$1, sla_due_at=$2, updated_at=NOW() WHERE report_id=$3 RETURNING *',
+          [severity, slaDueAt, req.params.reportId]
+        );
+        await appendEvent(tx, {
+          reportId: req.params.reportId,
+          actorId,
+          action: item.severity ? 'priority_changed' : 'priority_set',
+          details: {
+            from: item.severity,
+            to: severity,
+            sla_due_at: result.rows[0].sla_due_at,
+          },
+        });
+        return result.rows[0];
+      });
+      if (!updated) return res.status(404).json({ error: 'Case not found' });
+      res.json(updated);
+    } catch (error) {
+      if (error.status) return res.status(error.status).json({ error: error.message });
+      console.error('Could not set case priority:', error);
+      res.status(500).json({ error: 'Could not set case priority' });
     }
   });
 

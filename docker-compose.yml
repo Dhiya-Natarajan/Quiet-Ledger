@@ -45,9 +45,9 @@ services:
       JWT_SECRET: local_only_change_me_before_deployment
       SERVICE_TOKEN: local_only_service_token_change_me
       COMMUNICATION_SERVICE_URL: http://communication-service:4003
-      SEED_ADMIN_EMAIL: admin@quietledger.local
-      SEED_ADMIN_PASSWORD: quietledgerAdmin_ChangeMe123
-      SEED_ADMIN_NAME: Local Platform Admin
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-admin@quietledger.local}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-quietledgerAdmin_ChangeMe123}
+      SEED_ADMIN_NAME: ${SEED_ADMIN_NAME:-Local Platform Admin}
     ports:
       - "4001:4001"
     depends_on:
@@ -92,6 +92,8 @@ services:
     build:
       context: ./services/communication-service
       dockerfile: Dockerfile
+    env_file:
+      - ./services/communication-service/.env
     environment:
       PORT: 4003
       DATABASE_URL: postgresql://quietledger:quietledger_dev@db:5432/communication_db?schema=public
